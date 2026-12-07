@@ -28,6 +28,17 @@ google_route() {
 systemctl stop psiphon-watchdog.timer
 trap 'systemctl start psiphon-watchdog.timer 2>/dev/null || true' EXIT
 
+# psiphon-watchdog.timer has OnBootSec=2min — on a host already up longer
+# than that (true on every CI runner, and most real servers) enabling it
+# fires an immediate first run. That run can still be active when the
+# OnFailure= check below captures its "before" InvocationID, so the
+# crash-triggered start never produces a distinguishable new one. Drain
+# it first.
+for _ in $(seq 1 60); do
+  systemctl is-active --quiet psiphon-watchdog || break
+  sleep 1
+done
+
 echo "--- singbox-google-route.sh: idempotency (no-op must not restart sing-box) ---"
 /usr/local/sbin/singbox-google-route psiphon >/dev/null
 before="$(systemctl show sing-box -p ActiveEnterTimestamp --value)"
