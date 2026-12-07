@@ -10,6 +10,22 @@ stuff. PATCH for fixes.
 `/etc/vps-bootstrap-version` on a deployed server records what's
 actually running there.
 
+## [3.1.3] - 2026-12-08
+
+`manage.sh`'s main menu could spin forever: its `read` had no EOF
+check, so a scripted stdin sequence running out partway through (e.g.
+`add_client`/`remove_client` returning early because there was less
+to do than the caller's fixed line count assumed) left it re-printing
+"Unrecognized choice" with no further input ever needed to stop it.
+Now exits on EOF instead.
+
+`update_caddy` had no error check on the download or the extract — a
+failed `curl` or a bad `tar.gz` left the old binary running untouched
+but still printed "Caddy updated: <old version>", a false success.
+
+Also bumps the pinned sing-box version: 1.14.4 → 1.14.8, plus the
+qWDTT and Psiphon refs.
+
 ## [3.1.2] - 2026-11-20
 
 New qWDTT clients no longer cap at 1 device by default (effectively
