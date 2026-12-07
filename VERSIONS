@@ -3,7 +3,7 @@
 # server update can't silently pull in an incompatible upstream change.
 # Bumped by .github/workflows/dep-bump.yml (weekly), gated by the normal
 # CI run on the bump PR before it merges.
-SING_BOX_VERSION=1.14.4
+SING_BOX_VERSION=1.14.8
 CADDY_VERSION=v2.11.9
 QWDTT_REF=7345d56543fc6c071f799b40f8819c4d61dbc789
 PSIPHON_REF=10e8db3b8abd9bfdea06c10d143e1d73037797e4
