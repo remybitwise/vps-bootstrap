@@ -951,10 +951,13 @@ update_singbox() {
 
 update_caddy() {
   echo "Updating Caddy..."
-  local url tmp_extract
-  url="$(curl -s https://api.github.com/repos/caddyserver/caddy/releases/latest \
-    | grep browser_download_url | grep "linux_amd64.tar.gz\"" | cut -d '"' -f4)"
-  [ -z "$url" ] && { echo "ERROR: could not find the latest Caddy release"; return 1; }
+  local version url tmp_extract
+  # /releases/latest's redirect target, not api.github.com — avoids its
+  # shared-runner-IP rate limit.
+  version="$(curl -fsS -o /dev/null -w '%{redirect_url}' https://github.com/caddyserver/caddy/releases/latest \
+    | grep -oE 'v[0-9][0-9.]*$')"
+  [ -z "$version" ] && { echo "ERROR: could not find the latest Caddy release"; return 1; }
+  url="https://github.com/caddyserver/caddy/releases/download/${version}/caddy_${version#v}_linux_amd64.tar.gz"
 
   if ! curl -fsSL -o /tmp/caddy.tar.gz "$url"; then
     echo "ERROR: failed to download $url"
