@@ -33,9 +33,11 @@ trap 'systemctl start psiphon-watchdog.timer 2>/dev/null || true' EXIT
 # fires an immediate first run. That run can still be active when the
 # OnFailure= check below captures its "before" InvocationID, so the
 # crash-triggered start never produces a distinguishable new one. Drain
-# it first.
+# it first — it's Type=oneshot with no RemainAfterExit, so it reports
+# "activating" while running, not "active".
 for _ in $(seq 1 60); do
-  systemctl is-active --quiet psiphon-watchdog || break
+  state="$(systemctl show psiphon-watchdog -p ActiveState --value)"
+  { [ "$state" = "inactive" ] || [ "$state" = "failed" ]; } && break
   sleep 1
 done
 
