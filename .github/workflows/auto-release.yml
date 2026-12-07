@@ -1,0 +1,96 @@
+name: Auto-release a merged dependency bump
+
+# When a dep-bump/* PR merges and its diff touched only VERSIONS (a
+# plain dependency bump, already CI-gated before the merge), cuts the
+# release by itself: VERSION bump (PATCH, per this project's own
+# semver policy for a dependency bump), a mechanical CHANGELOG entry,
+# a tag, and a GitHub Release. If the PR picked up any other change
+# along the way, this skips and leaves it for a manual release —
+# only a pure dependency bump is mechanical enough to template safely.
+#
+# Deploying to a server stays manual either way: `install.sh` on each
+# server, by hand, same as every other release.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'dep-bump/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Only auto-release if the merged PR touched VERSIONS alone
+        id: scope
+        run: |
+          changed="$(git diff --name-only ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.merge_commit_sha }})"
+          if [ "$changed" = "VERSIONS" ]; then
+            echo "pure=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "pure=0" >> "$GITHUB_OUTPUT"
+            echo "Merged PR touched more than VERSIONS:"
+            echo "$changed"
+            echo "Not a plain dependency bump — skipping auto-release, cut this one by hand."
+          fi
+
+      - name: Bump VERSION and insert a CHANGELOG entry
+        if: steps.scope.outputs.pure == '1'
+        id: bump
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          from datetime import datetime, timezone
+
+          with open("VERSION") as f:
+              major, minor, patch = f.read().strip().split(".")
+          new = f"{major}.{minor}.{int(patch) + 1}"
+
+          versions = {}
+          with open("VERSIONS") as f:
+              for line in f:
+                  line = line.strip()
+                  if line and not line.startswith("#") and "=" in line:
+                      k, v = line.split("=", 1)
+                      versions[k] = v
+
+          today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+          entry = (
+              f"## [{new}] - {today}\n\n"
+              f"Bumps pinned dependency versions: sing-box {versions['SING_BOX_VERSION']}, "
+              f"Caddy {versions['CADDY_VERSION']}, qWDTT ref {versions['QWDTT_REF']}, "
+              f"Psiphon ref {versions['PSIPHON_REF']}.\n\n"
+          )
+
+          with open("CHANGELOG.md") as f:
+              content = f.read()
+          marker = "\n## ["
+          idx = content.index(marker) + 1
+          content = content[:idx] + entry + content[idx:]
+          with open("CHANGELOG.md", "w") as f:
+              f.write(content)
+          with open("VERSION", "w") as f:
+              f.write(new + "\n")
+
+          print(f"version={new}")
+          EOF
+
+      - name: Commit, tag, and publish the release
+        if: steps.scope.outputs.pure == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add VERSION CHANGELOG.md
+          git commit -m "Release v${{ steps.bump.outputs.version }}: bump pinned dependency versions"
+          git push origin HEAD:master
+          git tag "v${{ steps.bump.outputs.version }}"
+          git push origin "v${{ steps.bump.outputs.version }}"
+          gh release create "v${{ steps.bump.outputs.version }}" \
+            --title "v${{ steps.bump.outputs.version }}" \
+            --notes "Bumps pinned dependency versions. See CHANGELOG.md for details."
