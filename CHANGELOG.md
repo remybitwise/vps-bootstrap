@@ -22,6 +22,9 @@ Now exits on EOF instead.
 `update_caddy` had no error check on the download or the extract — a
 failed `curl` or a bad `tar.gz` left the old binary running untouched
 but still printed "Caddy updated: <old version>", a false success.
+Its version lookup also hit `api.github.com`'s shared rate limit
+(same issue 2.1.0 already fixed for `bootstrap.sh`'s own download) —
+now reads the `/releases/latest` redirect instead.
 
 Also bumps the pinned sing-box version: 1.14.4 → 1.14.8, plus the
 qWDTT and Psiphon refs.
