@@ -3,7 +3,10 @@ name: Dependency bump check
 # Weekly check of the four pinned versions in VERSIONS against upstream.
 # Opens a PR when any moved — the normal ci.yml run on that PR is the
 # real gate, not this job; merging it is a deliberate release decision,
-# same as any other change.
+# same as any other change. If a bump PR from an earlier week is still
+# open, this pushes a follow-up commit onto it instead of silently
+# skipping — otherwise a PR left open for a few weeks quietly falls
+# behind whatever moved after it was opened.
 on:
   schedule:
     - cron: '0 6 * * 1'
@@ -18,6 +21,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Find an already-open dep-bump PR, if any
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$(gh pr list --state open --json headRefName -q '.[].headRefName' | grep '^dep-bump/' | head -1 || true)"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if [ -n "$branch" ]; then
+            git fetch origin "$branch:$branch"
+            git checkout "$branch"
+          fi
 
       - name: Look up latest upstream versions
         id: latest
@@ -56,31 +71,28 @@ jobs:
             echo "changed=1" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Open a PR with the bump, unless one's already open
+      - name: Push the bump — a new PR, or a follow-up commit on the one already open
         if: steps.update.outputs.changed == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Merging a bump PR is what actually updates VERSIONS on
-          # master — until that happens, every weekly run sees the same
-          # diff. Without this check a red (or just unreviewed) PR would
-          # pile up a new one alongside it every Monday.
-          existing="$(gh pr list --state open --json headRefName -q '.[].headRefName' | grep -c '^dep-bump/' || true)"
-          if [ "$existing" -gt 0 ]; then
-            echo "An open dep-bump PR already exists — not opening another; merge or close it first."
-            exit 0
-          fi
-
-          branch="dep-bump/$(date +%Y%m%d)"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
           git add VERSIONS
-          git commit -m "chore: bump pinned upstream dependency versions"
-          git push origin "$branch"
-          gh pr create --title "Bump pinned dependency versions" \
-            --body "Weekly check found newer upstream sing-box/Caddy/qWDTT/Psiphon versions than \`VERSIONS\` pins. CI on this PR is the real gate — merge only if it comes back green." \
-            --head "$branch" --base master
+
+          branch="${{ steps.existing.outputs.branch }}"
+          if [ -n "$branch" ]; then
+            git commit -m "chore: upstream moved further since this PR opened"
+            git push origin "$branch"
+          else
+            branch="dep-bump/$(date +%Y%m%d)"
+            git checkout -b "$branch"
+            git commit -m "chore: bump pinned upstream dependency versions"
+            git push origin "$branch"
+            gh pr create --title "Bump pinned dependency versions" \
+              --body "Weekly check found newer upstream sing-box/Caddy/qWDTT/Psiphon versions than \`VERSIONS\` pins. CI on this PR is the real gate — merge only if it comes back green." \
+              --head "$branch" --base master
+          fi
 
           # pull_request-triggered CI run on a bot PR needs manual approval — kick it by hand instead.
           gh workflow run ci.yml --ref "$branch"
