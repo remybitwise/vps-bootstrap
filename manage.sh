@@ -956,12 +956,25 @@ update_caddy() {
     | grep browser_download_url | grep "linux_amd64.tar.gz\"" | cut -d '"' -f4)"
   [ -z "$url" ] && { echo "ERROR: could not find the latest Caddy release"; return 1; }
 
-  cp /usr/local/bin/caddy /usr/local/bin/caddy.bak
-  curl -fsSL -o /tmp/caddy.tar.gz "$url"
+  if ! curl -fsSL -o /tmp/caddy.tar.gz "$url"; then
+    echo "ERROR: failed to download $url"
+    return 1
+  fi
   tmp_extract="$(mktemp -d)"
-  tar xzf /tmp/caddy.tar.gz -C "$tmp_extract"
+  if ! tar xzf /tmp/caddy.tar.gz -C "$tmp_extract"; then
+    echo "ERROR: failed to extract the downloaded Caddy archive"
+    rm -f /tmp/caddy.tar.gz
+    rm -rf "$tmp_extract"
+    return 1
+  fi
   rm -f /tmp/caddy.tar.gz
+  if [ ! -f "$tmp_extract/caddy" ]; then
+    echo "ERROR: extracted archive has no 'caddy' binary"
+    rm -rf "$tmp_extract"
+    return 1
+  fi
 
+  cp /usr/local/bin/caddy /usr/local/bin/caddy.bak
   systemctl stop caddy-naive
   mv "$tmp_extract/caddy" /usr/local/bin/caddy
   chmod +x /usr/local/bin/caddy
@@ -1108,7 +1121,10 @@ while true; do
   echo "  9) Status of all services"
   echo "  10) Update sing-box/Caddy/qWDTT/Psiphon to latest"
   echo "  0) Exit"
-  read -rep "> " choice
+  if ! read -rep "> " choice; then
+    echo "No more input on stdin — exiting."
+    exit 1
+  fi
   case "$choice" in
     1) list_clients ;;
     2) add_client ;;
